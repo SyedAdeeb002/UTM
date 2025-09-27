@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ADIS Converter — UTM + Area + Drawing + PDF</title>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root{--glass:rgba(255,255,255,0.9);--accent:#00bcd4;--accent2:#3f51b5}
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family:Montserrat,system-ui,Segoe UI,Roboto,Arial,sans-serif;
+      background:#f2f6fb; /* change to url('bg.jpg') if you have a background image */
+      display:flex;
+      justify-content:center; /* center entire page horizontally */
+      padding:28px 12px;
+    }
+    .shell{max-width:1200px;margin:0 auto;padding:18px;width:100%}
+    .card{background:var(--glass);border-radius:14px;padding:18px;box-shadow:0 10px 30px rgba(30,40,60,0.08)}
+    h1{margin:0;font-size:22px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+    .grid{display:grid;grid-template-columns:1fr;gap:14px;margin-top:12px}
+    @media(min-width:980px){.grid{grid-template-columns:360px 1fr 360px}}
+    textarea{width:100%;min-height:120px;border-radius:8px;border:1px solid #dbe7f5;padding:10px;font-family:ui-monospace}
+    .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+    .btn{padding:10px 12px;border-radius:10px;border:none;cursor:pointer;font-weight:700}
+    .btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff}
+    .panel{background:#fff;border-radius:10px;padding:12px;border:1px solid #e6eef9}
+    #output{min-height:90px;border-radius:8px;border:1px solid #dbe7f5;padding:10px;background:#fbfdff}
+    #areaResults{margin-top:10px;color:#000;font-weight:700} /* dark black area */
+    .drawWrap{background:#fff;border-radius:10px;padding:12px;border:1px solid #e6eef9;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+    #paper{background:#fff;border:1px solid #cfdde9;border-radius:6px;display:block;margin:0 auto}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    table{width:100%;border-collapse:collapse}
+    table td,table th{border:1px solid #eef6fc;padding:6px;font-size:13px}
+    .small{font-size:12px;color:#556}
+    #kmlDrop{margin-top:8px;padding:10px;border:2px dashed var(--accent2);border-radius:8px;text-align:center;cursor:pointer;background:#fff}
+    #kmlDrop.drag{background:#eef6ff}
+    .metaRow{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .metaRow input{padding:8px;border-radius:6px;border:1px solid #dbe7f5}
+    .distLabel{font:12px monospace;color:#111;background:rgba(255,255,255,0.85);padding:2px 4px;border-radius:4px}
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="card">
+      <header style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <h1>ADIS Converter — UTM + Area + Drawing + PDF</h1>
+          <div class="small">Convert GPS/KML → UTM, preview polygon on graph paper and download summary PDF & DXF. Fill metadata fields (left) or leave blank to write manually on the printed summary.</div>
+        </div>
+      </header>
+
+      <div class="grid">
+        <!-- left column: inputs + metadata -->
+        <div class="panel">
+          <h3 style="margin-top:0">Inputs</h3>
+
+          <label class="small">Order (auto / lat,lon / lon,lat)</label>
+          <div class="row" style="margin-bottom:8px">
+            <label><input type="radio" name="order" value="auto" checked> Auto</label>
+            <label><input type="radio" name="order" value="latlon"> lat,lon</label>
+            <label><input type="radio" name="order" value="lonlat"> lon,lat</label>
+          </div>
+
+          <label class="small">GPS coordinates (decimal)</label>
+          <textarea id="gps" placeholder="19.3457623182,79.5794288718\n19.3455931399,79.5796166803"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" id="convertGPS">Convert GPS → UTM</button>
+            <button class="btn" id="demoGPS">Demo</button>
+          </div>
+
+          <hr style="margin:12px 0;border:none;border-top:1px solid #eef6fc">
+
+          <label class="small">KML coordinates (lon,lat,0 ...)</label>
+          <textarea id="kml" placeholder="(79.5794288718,19.3457623182,0 ...)"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" id="convertKML">Convert KML → UTM</button>
+            <button class="btn" id="demoKML">Demo</button>
+          </div>
+
+          <div id="kmlDrop">Drag & Drop .kml file here (or paste KML text above)</div>
+
+          <hr style="margin:12px 0;border:none;border-top:1px solid #eef6fc">
+
+          <h4 style="margin:6px 0">Document information (printed on summary)</h4>
+          <div class="metaRow">
+            <input id="metaLine" type="text" placeholder="Line/Ref" style="flex:1">
+            <input id="metaDate" type="text" placeholder="Date (dd-mm-yyyy)" style="flex:1">
+          </div>
+          <div class="metaRow">
+            <input id="metaVillage" type="text" placeholder="Village" style="flex:1">
+            <input id="metaSurvey" type="text" placeholder="Survey No." style="flex:1">
+          </div>
+          <div class="metaRow">
+            <input id="metaOwner" type="text" placeholder="Owner name" style="flex:1">
+          </div>
+
+          <hr style="margin:12px 0;border:none;border-top:1px solid #eef6fc">
+
+          <div class="small">AutoCAD-ready output (Easting,Northing pairs)</div>
+          <textarea id="output" readonly></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn" id="copy">Copy</button>
+            <button class="btn" id="clear">Clear</button>
+            <button class="btn" id="downloadSCR">Download SCR</button>
+          </div>
+        </div>
+
+        <!-- middle: drawing -->
+        <div class="drawWrap">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Graph Paper Drawing</strong>
+            <div class="controls small">
+              <label><input type="checkbox" id="showGrid" checked> Show grid</label>
+              <label>Grid spacing (m): <input type="number" id="gridSpacing" value="10" style="width:70px"></label>
+              <label>Point size: <input type="number" id="pointSize" value="5" style="width:60px"></label>
+            </div>
+          </div>
+          <canvas id="paper" width="820" height="600"></canvas>
+          <div class="small">Use Demo buttons or paste coordinates then Convert. Distances shown between points. Area printed at right panel.</div>
+        </div>
+
+        <!-- right: area & PDF + downloads (download buttons removed per request) -->
+        <div class="panel">
+          <h3 style="margin-top:0">Area & Summary</h3>
+          <div id="areaResults">(Need ≥3 points for area)</div>
+
+          <hr style="margin:10px 0;border:none;border-top:1px solid #eef6fc">
+
+          <div>
+            <strong>Points (UTM)</strong>
+            <div id="utmTable" style="max-height:180px;overflow:auto;margin-top:8px"></div>
+          </div>
+
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <!-- Buttons removed: Download Summary (PDF), Download AutoCAD (DXF), Download Drawing (PNG), Download CSV -->
+          </div>
+
+          <div style="margin-top:10px;font-size:12px;color:#556">PDF includes: metadata, GPS & UTM table, distances, area, and the drawing snapshot. Blank metadata fields are left empty for manual entry when printed.</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- pdf libraries (kept in place; they do not run unless invoked) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <script>
+    // ---- UTM conversion functions (exact math) ----
+    function utmLetterDesignator(lat){
+      if(lat < -80) return 'Z';
+      if(lat <= -72) return 'C'; if(lat <= -64) return 'D'; if(lat <= -56) return 'E'; if(lat <= -48) return 'F';
+      if(lat <= -40) return 'G'; if(lat <= -32) return 'H'; if(lat <= -24) return 'J'; if(lat <= -16) return 'K';
+      if(lat <= -8) return 'L'; if(lat <= 0) return 'M'; if(lat <= 8) return 'N'; if(lat <= 16) return 'P';
+      if(lat <= 24) return 'Q'; if(lat <= 32) return 'R'; if(lat <= 40) return 'S'; if(lat <= 48) return 'T';
+      if(lat <= 56) return 'U'; if(lat <= 64) return 'V'; if(lat <= 72) return 'W'; if(lat <= 84) return 'X';
+      return 'Z';
+    }
+    function latLonToUTM(lat, lon){
+      // precise conversion to UTM (returns numbers not truncated)
+      const a=6378137.0, eccSquared=0.00669437999014, k0=0.9996;
+      const latRad=lat*Math.PI/180, lonRad=lon*Math.PI/180;
+      let zone=Math.floor((lon+180)/6)+1;
+      if(lat>=56&&lat<64&&lon>=3&&lon<12) zone=32;
+      if(lat>=72&&lat<84){
+        if(lon>=0&&lon<9) zone=31;
+        else if(lon>=9&&lon<21) zone=33;
+        else if(lon>=21&&lon<33) zone=35;
+        else if(lon>=33&&lon<42) zone=37;
+      }
+      const lonOrigin=(zone-1)*6-180+3, lonOriginRad=lonOrigin*Math.PI/180;
+      const eccPrimeSquared=eccSquared/(1-eccSquared);
+      const N=a/Math.sqrt(1-eccSquared*Math.sin(latRad)*Math.sin(latRad));
+      const T=Math.tan(latRad)**2;
+      const C=eccPrimeSquared*Math.cos(latRad)**2;
+      const A=Math.cos(latRad)*(lonRad-lonOriginRad);
+      const M=a*((1-eccSquared/4-3*(eccSquared**2)/64-5*(eccSquared**3)/256)*latRad
+        -(3*eccSquared/8+3*(eccSquared**2)/32+45*(eccSquared**3)/1024)*Math.sin(2*latRad)
+        +(15*(eccSquared**2)/256+45*(eccSquared**3)/1024)*Math.sin(4*latRad)
+        -(35*(eccSquared**3)/3072)*Math.sin(6*latRad));
+      let easting=k0*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*eccPrimeSquared)*A**5/120)+500000.0;
+      let northing=k0*(M+N*Math.tan(latRad)*(A**2/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*eccPrimeSquared)*A**6/720));
+      let hemi='N';
+      if(lat<0){ northing+=10000000.0; hemi='S'; }
+      return {E:+easting, N:+northing, zone, band:utmLetterDesignator(lat), hemi};
+    }
+
+    // parsing helpers (robust)
+    function getOrder(){ return document.querySelector('input[name="order"]:checked').value; }
+    function normalizePair(a,b,order){
+      if(order==='latlon') return {lat:a,lon:b};
+      if(order==='lonlat') return {lat:b,lon:a};
+      if(Math.abs(a)>90 && Math.abs(b)<=90) return {lat:b,lon:a};
+      if(Math.abs(b)>90 && Math.abs(a)<=90) return {lat:a,lon:b};
+      return {lat:a,lon:b};
+    }
+    function parseSimpleGPSInner(text, order){
+      const numRe=/[-+]?\d+(?:\.\d+)?/g; const out=[];
+      text.replace(/[()\[\]]/g,' ').split(/\r?\n/).forEach(line=>{
+        const m=line.match(numRe);
+        if(m && m.length>=2){ for(let i=0;i+1<m.length;i+=2){ const a=Number(m[i]), b=Number(m[i+1]); const p=normalizePair(a,b,order); out.push(p); } }
+      });
+      return out;
+    }
+    function parseKMLInner(text){
+      const cleaned=text.replace(/[()\n\r\t]+/g,' ');
+      const re=/([-+]?\d+(?:\.\d+)?),\s*([-+]?\d+(?:\.\d+)?)(?:,\s*([-+]?\d+(?:\.\d+)?))?/g;
+      const out=[]; let m;
+      while((m=re.exec(cleaned))!==null){ const lon=parseFloat(m[1]); const lat=parseFloat(m[2]); if(Number.isFinite(lat) && Number.isFinite(lon)) out.push({lat,lon}); }
+      return out;
+    }
+
+    // area (shoelace) and distances
+    function polygonAreaFromUTM(utms){
+      if(utms.length<3) return 0;
+      let area=0;
+      for(let i=0;i<utms.length;i++){ const j=(i+1)%utms.length; area += utms[i].E*utms[j].N - utms[j].E*utms[i].N; }
+      return Math.abs(area/2);
+    }
+    function computeEdgeDistances(utms){
+      const d=[];
+      for(let i=0;i<utms.length;i++){
+        const j=(i+1)%utms.length;
+        const dx = utms[j].E - utms[i].E;
+        const dy = utms[j].N - utms[i].N;
+        d.push(Math.sqrt(dx*dx + dy*dy));
+      }
+      return d;
+    }
+    function formatArea(areaM2){
+      const acres=areaM2/4046.856; const cents=areaM2/40.4686; const hectares=areaM2/10000;
+      const sqFeet=areaM2*10.76391041671; const sqYards=areaM2*1.1959900463; const totalAcres=Math.floor(acres);
+      const remGuntas=(acres-totalAcres)*40; const guntas=Math.round(remGuntas*100)/100;
+      return {areaM2,acres,cents,hectares,sqFeet,sqYards,totalAcres,guntas};
+    }
+
+    // UI helpers
+    const $ = id => document.getElementById(id);
+    function renderUTMTable(utms){
+      if(!utms.length){ $('utmTable').innerHTML='(none)'; return; }
+      let html='<table><thead><tr><th>#</th><th>Easting</th><th>Northing</th><th>Zone</th></tr></thead><tbody>';
+      utms.forEach((u,i)=>{ html+=`<tr><td>${i+1}</td><td>${u.E.toFixed(3)}</td><td>${u.N.toFixed(3)}</td><td>${u.zone}${u.band}</td></tr>`; });
+      html+='</tbody></table>'; $('utmTable').innerHTML=html;
+    }
+
+    // Canvas drawing with distances labels
+    const canvas=$('paper'); const ctx=canvas.getContext('2d');
+    function drawAll(utms){
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      const w=canvas.width, h=canvas.height;
+      if(!utms || utms.length<1){ ctx.fillStyle='#f7fbff'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#889'; ctx.font='14px monospace'; ctx.fillText('No points to draw',20,30); return; }
+
+      const Es = utms.map(p=>p.E), Ns=utms.map(p=>p.N);
+      const minE=Math.min(...Es), maxE=Math.max(...Es), minN=Math.min(...Ns), maxN=Math.max(...Ns);
+      const margin = Math.max((maxE-minE),(maxN-minN))*0.15 + 10;
+      const bbMinE = minE - margin, bbMaxE = maxE + margin, bbMinN = minN - margin, bbMaxN = maxN + margin;
+      const spanE = bbMaxE - bbMinE, spanN = bbMaxN - bbMinN;
+      const pad=18; const availW=w-pad*2, availH=h-pad*2;
+      const scale = Math.min(availW/spanE, availH/spanN);
+      const ox = pad + (availW - scale*spanE)/2; const oy = pad + (availH - scale*spanN)/2;
+
+      // background
+      ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h);
+
+      // grid
+      if($('showGrid').checked){
+        ctx.strokeStyle='#e6f0f8'; ctx.lineWidth=1;
+        const gridM = Math.max(1,Number($('gridSpacing').value)||10);
+        const startE = Math.floor(bbMinE/gridM)*gridM;
+        for(let g=startE; g<=bbMaxE; g+=gridM){ const x=ox+(g-bbMinE)*scale; ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke(); }
+        const startN = Math.floor(bbMinN/gridM)*gridM;
+        for(let g=startN; g<=bbMaxN; g+=gridM){ const y=oy+(bbMaxN-g)*scale; ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+        ctx.fillStyle='#789'; ctx.font='11px monospace'; ctx.fillText(`E: ${bbMinE.toFixed(2)}`,8,h-8); ctx.fillText(`N: ${bbMinN.toFixed(2)}`,8,18);
+      }
+
+      function toPx(p){ return {x: ox + (p.E - bbMinE)*scale, y: oy + (bbMaxN - p.N)*scale}; }
+
+      // polygon
+      ctx.lineWidth=2; ctx.strokeStyle='#2b7'; ctx.fillStyle='rgba(43,150,120,0.08)';
+      ctx.beginPath(); utms.forEach((p,i)=>{ const pt=toPx(p); if(i===0) ctx.moveTo(pt.x,pt.y); else ctx.lineTo(pt.x,pt.y); }); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+      // points and labels
+      const ptSize=Math.max(2, Number($('pointSize').value)||4);
+      ctx.fillStyle='#0b4f6c'; ctx.strokeStyle='#033'; ctx.lineWidth=1; ctx.font='11px monospace';
+      for(let i=0;i<utms.length;i++){
+        const p=utms[i]; const pt=toPx(p);
+        ctx.beginPath(); ctx.arc(pt.x,pt.y,ptSize,0,Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle='#033'; ctx.fillText((i+1), pt.x+ptSize+4, pt.y-ptSize-4); ctx.fillStyle='#0b4f6c';
+      }
+
+      // distances labels
+      const dists = computeEdgeDistances(utms);
+      for(let i=0;i<utms.length;i++){
+        const j=(i+1)%utms.length;
+        const pa=toPx(utms[i]), pb=toPx(utms[j]);
+        const mx=(pa.x+pb.x)/2, my=(pa.y+pb.y)/2;
+        const dist = dists[i];
+        ctx.fillStyle='rgba(255,255,255,0.9)'; // little white background
+        const txt = dist.toFixed(3) + ' m';
+        const tw = ctx.measureText(txt).width + 6;
+        const th = 14;
+        ctx.fillRect(mx - tw/2, my - th/2, tw, th);
+        ctx.fillStyle='#000'; ctx.fillText(txt, mx - tw/2 + 3, my + 4 - th/2);
+      }
+
+      // north arrow top-right
+      ctx.save();
+      ctx.translate(w-60,60);
+      ctx.beginPath(); ctx.moveTo(0,-28); ctx.lineTo(8,-8); ctx.lineTo(-8,-8); ctx.closePath();
+      ctx.fillStyle='#b33'; ctx.fill(); ctx.fillStyle='#222'; ctx.font='14px monospace'; ctx.fillText('N', -6, -34);
+      ctx.restore();
+
+      // scale info
+      ctx.fillStyle='#667'; ctx.font='12px monospace'; ctx.fillText(`Scale: 1 px = ${ (1/scale).toFixed(2) } m (approx)`, w-260, h-10);
+
+      // save transform
+      canvas._transform = {bbMinE,bbMaxE,bbMinN,bbMaxN,scale,ox,oy};
+    }
+
+    // state
+    let lastPoints = []; // original gps points [{lat,lon}]
+    let lastUTMs = []; // converted utm objects [{E,N,zone,band}]
+
+    function processPoints(points){
+      lastPoints = points.slice();
+      lastUTMs = points.map(p=>latLonToUTM(p.lat,p.lon));
+      $('output').value = lastUTMs.map(u=>`${u.E.toFixed(3)},${u.N.toFixed(3)}`).join(' ');
+      renderUTMTable(lastUTMs);
+      const area=polygonAreaFromUTM(lastUTMs);
+      const areaObj = area? formatArea(area) : null;
+      if(areaObj) $('areaResults').innerHTML = `<div><strong>Area Results</strong></div>
+        <div class="small">${areaObj.areaM2.toFixed(2)} m² — ${areaObj.acres.toFixed(4)} acres — ${areaObj.cents.toFixed(2)} cents</div>
+        <div class="small">${areaObj.totalAcres} acres ${areaObj.guntas} guntas — ${areaObj.hectares.toFixed(4)} ha — ${areaObj.sqFeet.toFixed(2)} ft²</div>`;
+      else $('areaResults').innerText='(Need ≥3 points for area)';
+      drawAll(lastUTMs);
+    }
+
+    // handlers wiring
+    $('convertGPS').addEventListener('click', ()=>{ const pts=parseSimpleGPSInner($('gps').value, getOrder()); if(!pts.length){ alert('No GPS points'); return; } processPoints(pts); });
+    $('convertKML').addEventListener('click', ()=>{ const pts=parseKMLInner($('kml').value); if(!pts.length){ alert('No KML points'); return; } processPoints(pts); });
+    $('demoGPS').addEventListener('click', ()=>{ $('gps').value='19.3457623182,79.5794288718\n19.3455931399,79.5796166803\n19.3456218319,79.5797953642\n19.345856,79.5799'; });
+    $('demoKML').addEventListener('click', ()=>{ $('kml').value='(79.57942887184069,19.34576231824729,0 79.57961668034184,19.34559313989151,0 79.57979536416738,19.3456218319226,0)'; });
+
+    $('copy').addEventListener('click', async ()=>{ try{ await navigator.clipboard.writeText($('output').value); alert('Copied AutoCAD format'); }catch{ alert('Copy failed'); }});
+    $('clear').addEventListener('click', ()=>{ $('gps').value=''; $('kml').value=''; $('output').value=''; lastUTMs=[]; lastPoints=[]; renderUTMTable([]); $('areaResults').innerText='(Need ≥3 points for area)'; drawAll([]); });
+
+    $('showGrid').addEventListener('change', ()=>drawAll(lastUTMs));
+    $('gridSpacing').addEventListener('change', ()=>drawAll(lastUTMs));
+    $('pointSize').addEventListener('change', ()=>drawAll(lastUTMs));
+
+    // KML Drag & Drop
+    $('kmlDrop').addEventListener('dragover', e=>{ e.preventDefault(); $('kmlDrop').classList.add('drag'); });
+    $('kmlDrop').addEventListener('dragleave', ()=>$('kmlDrop').classList.remove('drag'));
+    $('kmlDrop').addEventListener('drop', e=>{ e.preventDefault(); $('kmlDrop').classList.remove('drag'); const file = e.dataTransfer.files[0]; if(!file) return; if(!file.name.toLowerCase().endsWith('.kml')){ alert('Please drop a .kml file'); return; } const reader=new FileReader(); reader.onload = ev => { const text = ev.target.result; const matches = [...text.matchAll(/<coordinates>([\s\S]*?)<\/coordinates>/gi)]; if(!matches.length){ alert('No coordinates block found in KML'); return; } // take first coordinates block
+      const coords = matches[0][1].trim().split(/\s+/).map(s=>s.trim()).filter(Boolean);
+      // Fill KML textarea in same "lon,lat,alt ..." form (so existing parser can pick)
+      $('kml').value = '(' + coords.join(' ') + ')';
+      // auto convert + render
+      const pts = parseKMLInner($('kml').value);
+      if(pts.length) processPoints(pts);
+    }; reader.readAsText(file); });
+
+    // Note: Download buttons (PDF, DXF, PNG, CSV) were removed per request.
+    // The related event handlers and code have been omitted so there are no runtime errors.
+
+    // Build DXF for A4 and PDF generation functions are kept below (not invoked),
+    // in case you want to re-enable them later — they won't run unless called.
+
+    // DXF builder (kept for reference)
+    function buildDXFforA4(utms){
+      // A4 mm
+      const A4_W=210, A4_H=297; const margin=12; const usableW=A4_W-margin*2, usableH=A4_H-margin*2;
+      // compute bbox meters of UTM
+      const Es=utms.map(u=>u.E), Ns=utms.map(u=>u.N);
+      const minE=Math.min(...Es), maxE=Math.max(...Es), minN=Math.min(...Ns), maxN=Math.max(...Ns);
+      const bboxW_m = (maxE-minE)||1, bboxH_m=(maxN-minN)||1;
+      // convert to mm, scale to fit usable
+      const bboxW_mm = bboxW_m*1000, bboxH_mm=bboxH_m*1000;
+      const scaleMM = Math.min(usableW/bboxW_mm, usableH/bboxH_mm);
+      const offsetX = margin, offsetY = margin;
+      // prepare DXF R12
+      const lines=[];
+      const ln = s => lines.push(String(s));
+      ln('  0'); ln('SECTION'); ln('  2'); ln('HEADER'); ln('  9'); ln('$ACADVER'); ln('  1'); ln('AC1009'); ln('  0'); ln('ENDSEC');
+      ln('  0'); ln('SECTION'); ln('  2'); ln('TABLES'); ln('  0'); ln('ENDSEC');
+      ln('  0'); ln('SECTION'); ln('  2'); ln('BLOCKS'); ln('  0'); ln('ENDSEC');
+      ln('  0'); ln('SECTION'); ln('  2'); ln('ENTITIES');
+      // POLYLINE
+      ln('  0'); ln('POLYLINE'); ln(' 66'); ln('1'); ln('  8'); ln('BOUNDARY'); ln(' 70'); ln('1');
+      for(const p of utms){
+        const x_mm = ((p.E - minE) * 1000) * scaleMM + offsetX;
+        const y_mm = ((p.N - minN) * 1000) * scaleMM + offsetY;
+        ln('  0'); ln('VERTEX'); ln('  8'); ln('BOUNDARY'); ln(' 10'); ln(x_mm.toFixed(3)); ln(' 20'); ln(y_mm.toFixed(3)); ln(' 30'); ln('0');
+      }
+      ln('  0'); ln('SEQEND');
+
+      // Add small TEXT block with metadata & original coords on right side
+      const textBaseX = offsetX + Math.min(usableW, bboxW_mm*scaleMM) + 8;
+      let textY = offsetY + Math.min(usableH, bboxH_mm*scaleMM);
+      const mdLine = $('metaLine').value || '';
+      const mdDate = $('metaDate').value || '';
+      const mdVillage = $('metaVillage').value || '';
+      const mdSurvey = $('metaSurvey').value || '';
+      const mdOwner = $('metaOwner').value || '';
+      const area = polygonAreaFromUTM(utms); const aobj = formatArea(area);
+      const rows = [
+        `Line: ${mdLine}`,
+        `Date: ${mdDate}`,
+        `Village: ${mdVillage}`,
+        `Survey: ${mdSurvey}`,
+        `Owner: ${mdOwner}`,
+        `Area m2: ${aobj.areaM2.toFixed(2)}`,
+        `-- UTM Coordinates --`
+      ];
+      for(let i=0;i<utms.length;i++){
+        const u=utms[i];
+        rows.push(`${i+1}) E:${u.E.toFixed(3)} N:${u.N.toFixed(3)} Z:0`);
+      }
+      for(const r of rows){
+        ln('  0'); ln('TEXT'); ln('  8'); ln('BOUNDARY'); ln(' 10'); ln(textBaseX.toFixed(3)); ln(' 20'); ln(textY.toFixed(3)); ln(' 30'); ln('0'); ln(' 40'); ln('3.0'); ln('  1'); ln(r);
+        textY -= 5;
+      }
+
+      ln('  0'); ln('ENDSEC'); ln('  0'); ln('EOF');
+      return lines.join('\r\n');
+    }
+
+    // SCR generation (AutoCAD script)
+    $('downloadSCR').addEventListener('click', ()=>{ if(!lastUTMs.length){ alert('No points'); return; } const rows=['._PLINE']; lastUTMs.forEach(u=>rows.push(`${u.E.toFixed(3)},${u.N.toFixed(3)}`)); rows.push('C'); const blob=new Blob([rows.join('\r\n')],{type:'text/plain'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='drawing.scr'; a.click(); URL.revokeObjectURL(a.href); });
+
+    // initial
+    drawAll([]);
+
+  </script>
+</body>
+</html>
